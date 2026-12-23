@@ -564,7 +564,7 @@ export default function AdminDashboard() {
                                 {...field}
                                 className="bg-charcoal-800 border-gray-600 text-white"
                                 rows={8}
-                                placeholder="Brief description for card back face (~50 tokens)..."
+                                placeholder="Brief description shown beside the project on the home page (~50 tokens)..."
                                 onBlur={(e) => {
                                   field.onBlur();
                                   const val = e.target.value.trim();
@@ -863,7 +863,7 @@ export default function AdminDashboard() {
                     </div>
 
                     <div>
-                      <Label className="text-gray-300 text-sm font-medium">School Logos (title card back face)</Label>
+                      <Label className="text-gray-300 text-sm font-medium">School Logos (shown beside the introduction)</Label>
                       <div className="mt-2 flex flex-wrap gap-3">
                         {(siteSettings?.logoUrls?.length ?? 0) === 0 ? (
                           <span className="text-gray-500 text-sm">No logos uploaded</span>
@@ -967,7 +967,7 @@ export default function AdminDashboard() {
                       {/* School Logos */}
                       <div>
                         <Label className="text-gray-300 text-sm font-medium mb-2 block">
-                          School Logos (title card back face)
+                          School Logos (shown beside the introduction)
                         </Label>
                         <div className="flex flex-wrap gap-3 mb-3">
                           {(settingsForm.watch('logoUrls') || []).map((url, i) => (

@@ -1,0 +1,5 @@
+Recorded instruments: Versilian Studios Chamber Orchestra 2, Community Edition (VSCO 2 CE)
+by Sam Gossner and Simon Dalzell. CC0 1.0 (public domain).
+https://github.com/sgossner/VSCO-2-CE
+Samples were trimmed, levelled and converted to MP3. File numbers are MIDI notes.
+Playback and effects: Tone.js (MIT), https://tonejs.github.io

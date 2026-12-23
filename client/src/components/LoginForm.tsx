@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { Lock } from 'lucide-react';
+import MetalObject from '@/metal/MetalObject';
 import { useAuth } from '@/hooks/useAuth';
 
 interface LoginFormProps {
@@ -17,20 +17,15 @@ export default function LoginForm({ onLoginSuccess }: LoginFormProps) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('LoginForm: Form submitted');
     setIsLoading(true);
     setError('');
 
     try {
-      console.log('LoginForm: Calling login function...');
       const success = await login(password);
-      console.log('LoginForm: Login result:', success);
 
       if (success) {
-        console.log('LoginForm: Login successful, calling onLoginSuccess');
         onLoginSuccess();
       } else {
-        console.log('LoginForm: Login failed, showing error');
         setError('Invalid password');
       }
     } catch (error) {
@@ -42,12 +37,10 @@ export default function LoginForm({ onLoginSuccess }: LoginFormProps) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-900 to-black p-4">
+    <div className="login">
+      <MetalObject form="mono" className="login-metal" />
       <Card className="w-full max-w-md glass-effect border-gray-600">
         <CardHeader className="text-center">
-          <div className="flex justify-center mb-4">
-            <Lock className="w-12 h-12 text-royal-500" />
-          </div>
           <CardTitle className="text-2xl text-white">Admin Access</CardTitle>
           <p className="text-gray-400">Enter password to access admin dashboard</p>
         </CardHeader>

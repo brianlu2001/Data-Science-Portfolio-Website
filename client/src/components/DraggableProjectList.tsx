@@ -60,7 +60,7 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
     <div ref={setNodeRef} style={style}>
       <Card className={`glass-effect border-gray-600 ${isDragging ? 'shadow-lg shadow-royal-500/20' : ''}`}>
         <CardContent className="p-4">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 sm:gap-4">
             {/* Drag Handle */}
             <div
               {...attributes}
@@ -93,7 +93,7 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between gap-4">
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-white font-medium truncate">{project.title}</h3>
+                  <h3 className="text-white font-medium sm:truncate">{project.title}</h3>
                   <p className="text-gray-400 text-sm truncate">{project.category}</p>
                   {project.status === 'finished' && !project.projectUrl && (
                     <p className="text-amber-300 text-xs mt-1">Report not attached</p>
@@ -106,7 +106,7 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
                 </div>
 
                 {/* Sort Order Badge */}
-                <div className="flex-shrink-0">
+                <div className="hidden sm:block flex-shrink-0">
                   <Badge variant="outline" className="border-gray-600 text-gray-300">
                     #{project.sortOrder}
                   </Badge>

@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
-import { motion } from "framer-motion";
 import { Helmet } from "react-helmet-async";
-import { ArrowLeft, ExternalLink, FileText } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import NeuralNetworkBackground from "@/components/NeuralNetworkBackground";
+import { ArrowLeft } from "lucide-react";
+import SiteNav from "@/components/SiteNav";
+import GlassPane from "@/glass/GlassPane";
+import MetalObject from "@/metal/MetalObject";
+import { formFor } from "@/metal/forms";
+import { usePortfolioMotion } from "@/hooks/usePortfolioMotion";
+import { useSmoothScroll } from "@/hooks/useSmoothScroll";
 import { Project } from "@shared/schema";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useAnalytics } from "@/utils/analytics";
 import { useAuth } from "@/hooks/useAuth";
 import ReactMarkdown from "react-markdown";
@@ -20,6 +22,10 @@ export default function ProjectView() {
   const [isMobile, setIsMobile] = useState(false);
   const { trackPageViewDebounced, trackProjectClick } = useAnalytics();
   const { isAuthenticated } = useAuth();
+  const { reducedMotion } = usePortfolioMotion();
+  useSmoothScroll(!reducedMotion);
+
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [id]);
 
   useEffect(() => {
     if (id && !isAuthenticated) {
@@ -53,39 +59,47 @@ export default function ProjectView() {
     return 'html';
   };
 
+  const back = (
+    <button type="button" onClick={() => {
+      try { if (id) sessionStorage.setItem('portfolio-return-to', id); } catch { /* private mode */ }
+      navigate('/');
+    }} className="nav-button nav-back">
+      <ArrowLeft size={18} />
+      Back to Portfolio
+    </button>
+  );
+
   if (projectLoading) {
-    return (
-      <div className="min-h-screen neural-network-bg flex items-center justify-center">
-        <NeuralNetworkBackground />
-        <div className="glass-effect rounded-2xl p-8">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-royal-500 mx-auto"></div>
-          <p className="text-gray-300 mt-4 text-center">Loading project...</p>
-        </div>
-      </div>
-    );
+    return <main className="notice" role="status"><p>Loading project...</p></main>;
   }
 
   if (!project) {
     return (
-      <div className="min-h-screen neural-network-bg flex items-center justify-center">
-        <NeuralNetworkBackground />
-        <div className="glass-effect rounded-2xl p-8 text-center">
-          <h1 className="text-2xl font-bold text-white mb-4">Project Not Found</h1>
-          <p className="text-gray-300 mb-6">The project you're looking for doesn't exist.</p>
-          <Button
-            onClick={() => navigate('/')}
-            className="bg-royal-500 hover:bg-royal-600 text-white"
-          >
-            <ArrowLeft size={16} className="mr-2" />
-            Back to Portfolio
-          </Button>
-        </div>
-      </div>
+      <main className="notice">
+        <MetalObject form="mono" />
+        <h1>Project Not Found</h1>
+        <p>The project you're looking for doesn't exist.</p>
+        <button type="button" onClick={() => navigate('/')} className="primary-button">Back to Portfolio</button>
+      </main>
     );
   }
 
+  const reportType = reportUrl ? getReportType(reportUrl) : null;
+  const openReport = () => window.open(reportUrl!, '_blank');
+  const frameStyle: React.CSSProperties = {
+    border: 'none',
+    transform: isMobile ? 'scale(0.4)' : 'scale(1)',
+    transformOrigin: isMobile ? 'top left' : 'center',
+    width: isMobile ? '250%' : '100%',
+    height: isMobile ? '250%' : '100%',
+    touchAction: 'manipulation',
+    userSelect: 'none',
+    WebkitUserSelect: 'none',
+    WebkitTouchCallout: 'none',
+  };
+
   return (
-    <div className="min-h-screen neural-network-bg">
+    <div className="site">
       <Helmet>
         <title>{project.title} | Brian Lu AI/ML Portfolio</title>
         <meta name="description" content={project.simplifiedDescription || project.title} />
@@ -95,182 +109,55 @@ export default function ProjectView() {
         {project.imageUrl && <meta property="og:image" content={`https://www.luki90.com${project.imageUrl}`} />}
         <link rel="canonical" href={`https://www.luki90.com/projects/${id}`} />
       </Helmet>
-      <NeuralNetworkBackground />
-      <header className="glass-effect border-b border-gray-600 sticky top-0 z-50">
-        <div className="container mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <Button
-              variant="ghost"
-              onClick={() => navigate('/')}
-              className="text-gray-300 hover:text-white"
-            >
-              <ArrowLeft size={20} className="mr-2" />
-              Back to Portfolio
-            </Button>
+      <SiteNav left={back} />
 
-            <div className="flex gap-3">
-              {reportUrl && (
-                <Button
-                  onClick={() => {
-                    if (id && !isAuthenticated) trackProjectClick(parseInt(id), 'report');
-                    window.open(reportUrl!, '_blank');
-                  }}
-                  className="bg-royal-500 hover:bg-royal-600 text-white"
-                >
-                  <FileText size={16} className="mr-2" />
-                  View Full Report
-                </Button>
-              )}
-            </div>
+      <main>
+        <header className="project-hero page-gutter">
+          <div className="project-hero-text">
+            {project.category && <p className="project-category">{project.category}</p>}
+            <h1>{project.title}</h1>
+            <ul className="tags">{project.technologies.map((tech, index) => <li key={index}>{tech}</li>)}</ul>
+            {reportUrl && (
+              <button type="button" className="primary-button" onClick={() => {
+                if (id && !isAuthenticated) trackProjectClick(parseInt(id), 'report');
+                openReport();
+              }}>View Full Report</button>
+            )}
           </div>
-        </div>
-      </header>
+          <MetalObject form={formFor(project)} />
+        </header>
 
-      <main className="container mx-auto px-6 py-12">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.8 }}
-          className="max-w-6xl mx-auto"
-        >
-          <div className="glass-effect rounded-2xl p-8 mb-8">
-            <h1 className="text-4xl font-bold text-white mb-4 portfolio-serif">
-              {project.title}
-            </h1>
-            <div className="prose prose-invert max-w-none prose-p:text-gray-300 prose-p:leading-relaxed prose-p:text-base md:prose-p:text-lg prose-strong:text-white prose-em:text-gray-200">
-              <ReactMarkdown>{project.fullDescription}</ReactMarkdown>
-            </div>
-
-            <div className="flex flex-wrap gap-2 mt-6">
-              {project.technologies.map((tech, index) => (
-                <span
-                  key={index}
-                  className="px-3 py-1 bg-royal-500/20 text-royal-300 text-sm rounded-full border border-royal-500/30"
-                >
-                  {tech}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {project.imageUrl && (
-            <Card className="glass-effect border-gray-600 mb-8">
-              <CardContent className="p-6">
-                <img
-                  src={project.imageUrl}
-                  alt={project.title}
-                  className="w-full h-auto rounded-lg"
-                />
-              </CardContent>
-            </Card>
-          )}
+        <div className="project-body page-gutter">
+          <div className="project-prose"><ReactMarkdown>{project.fullDescription}</ReactMarkdown></div>
+          {project.imageUrl && <GlassPane src={project.imageUrl} alt={project.title} />}
 
           {reportUrl && (
-            <Card className="glass-effect border-gray-600 mb-8">
-              <CardContent className="p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-2xl font-semibold text-white portfolio-serif">Full Project Report</h2>
+            <section className="report" aria-labelledby="report-title">
+              <div className="report-head">
+                <h2 id="report-title" className="display">Full Project Report</h2>
+                {reportType !== 'word' && <button type="button" onClick={openReport} className="quiet-button">Open in New Tab</button>}
+              </div>
+              {reportType === 'word' ? (
+                <div className="report-note">
+                  <p>Open this Word document in a compatible document viewer.</p>
+                  <a href={reportUrl} target="_blank" rel="noopener noreferrer" className="primary-button">Download Word report</a>
                 </div>
-
-                <div className="bg-gray-900 rounded-lg overflow-hidden border border-gray-700">
-                  {getReportType(reportUrl) === 'word' ? (
-                    <div className="p-8 text-center">
-                      <p className="text-gray-300 mb-4">Open this Word document in a compatible document viewer.</p>
-                      <Button asChild><a href={reportUrl} target="_blank" rel="noopener noreferrer">Download Word report</a></Button>
-                    </div>
-                  ) : getReportType(reportUrl) === 'pdf' ? (
-                    <div className="w-full md:h-[800px] h-[calc(100vh-100px)] relative overflow-hidden">
-                      {!pdfError ? (
-                        <iframe
-                          src={reportUrl}
-                          className="w-full h-full"
-                          title={`${project.title} Report`}
-                          style={{
-                            border: 'none',
-                            transform: isMobile ? 'scale(0.4)' : 'scale(1)',
-                            transformOrigin: isMobile ? 'top left' : 'center',
-                            width: isMobile ? '250%' : '100%',
-                            height: isMobile ? '250%' : '100%',
-                            touchAction: 'manipulation',
-                            userSelect: 'none',
-                            WebkitUserSelect: 'none',
-                            WebkitTouchCallout: 'none'
-                          }}
-                          onError={() => setPdfError(true)}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex flex-col items-center justify-center p-8">
-                          <div className="text-center">
-                            <h3 className="text-xl font-semibold text-white mb-2">Preview Not Available</h3>
-                            <p className="text-gray-400 mb-4">
-                              Unable to display the report preview. Open it in a new tab for better viewing.
-                            </p>
-                            <div className="flex gap-3 justify-center">
-                              <Button
-                                onClick={() => window.open(reportUrl, '_blank')}
-                                className="bg-royal-500 hover:bg-royal-600 text-white"
-                              >
-                                <ExternalLink size={16} className="mr-2" />
-                                Open in New Tab
-                              </Button>
-                              <Button
-                                onClick={() => setPdfError(false)}
-                                variant="outline"
-                                className="border-gray-600 text-gray-400 hover:text-white"
-                              >
-                                Try Preview Again
-                              </Button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                      <div className="absolute top-2 right-2 z-10">
-                        <Button
-                          onClick={() => window.open(reportUrl, '_blank')}
-                          size="sm"
-                          className="bg-gray-800/95 hover:bg-royal-600 text-gray-200 hover:text-white border border-gray-600 hover:border-royal-500 shadow-lg backdrop-blur-sm transition-all duration-200"
-                        >
-                          <ExternalLink size={14} className="mr-1" />
-                          Open
-                        </Button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="w-full md:h-[800px] h-[calc(100vh-100px)] relative overflow-hidden">
-                      <iframe
-                        src={reportUrl}
-                        sandbox="allow-scripts allow-downloads"
-                        className="w-full h-full"
-                        title={`${project.title} Report`}
-                        style={{
-                          border: 'none',
-                          transform: isMobile ? 'scale(0.4)' : 'scale(1)',
-                          transformOrigin: isMobile ? 'top left' : 'center',
-                          width: isMobile ? '250%' : '100%',
-                          height: isMobile ? '250%' : '100%',
-                          touchAction: 'manipulation',
-                          userSelect: 'none',
-                          WebkitUserSelect: 'none',
-                          WebkitTouchCallout: 'none'
-                        }}
-                      />
-                      <div className="absolute top-2 right-2 z-10">
-                        <Button
-                          onClick={() => window.open(reportUrl, '_blank')}
-                          size="sm"
-                          className="bg-gray-800/95 hover:bg-royal-600 text-gray-200 hover:text-white border border-gray-600 hover:border-royal-500 shadow-lg backdrop-blur-sm transition-all duration-200"
-                        >
-                          <ExternalLink size={14} className="mr-1" />
-                          Open
-                        </Button>
-                      </div>
-                    </div>
-                  )}
+              ) : pdfError ? (
+                <div className="report-note">
+                  <h3>Preview Not Available</h3>
+                  <p>Unable to display the report preview. Open it in a new tab for better viewing.</p>
+                  <button type="button" onClick={() => setPdfError(false)} className="quiet-button">Try Preview Again</button>
                 </div>
-              </CardContent>
-            </Card>
+              ) : (
+                <div className="report-frame">
+                  {reportType === 'pdf'
+                    ? <iframe src={reportUrl} title={`${project.title} Report`} style={frameStyle} onError={() => setPdfError(true)} />
+                    : <iframe src={reportUrl} sandbox="allow-scripts allow-downloads" title={`${project.title} Report`} style={frameStyle} />}
+                </div>
+              )}
+            </section>
           )}
-        </motion.div>
+        </div>
       </main>
     </div>
   );

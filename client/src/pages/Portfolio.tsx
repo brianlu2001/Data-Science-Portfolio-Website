@@ -1,303 +1,132 @@
-import { useState, useRef, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { useLocation } from "wouter";
-import { motion, AnimatePresence, useSpring } from "framer-motion";
-import { Columns2, Columns3 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import AmbientBackground from "@/components/AmbientBackground";
-import Header from "@/components/Header";
-import ProjectCard from "@/components/ProjectCard";
-import ContactSection from "@/components/ContactSection";
-import ScrollToTop from "@/components/ScrollToTop";
-import { Project, SiteSettings } from "@shared/schema";
-import { useAnalytics } from "@/utils/analytics";
-import { useAuth } from "@/hooks/useAuth";
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useLocation } from 'wouter';
+import type { Project, SiteSettings } from '@shared/schema';
+import ContactSection from '@/components/ContactSection';
+import ProjectStage, { type StageHandle } from '@/components/ProjectStage';
+import SiteNav from '@/components/SiteNav';
+import GlassName from '@/glass/GlassName';
+import { score } from '@/audio/score';
+import { useAuth } from '@/hooks/useAuth';
+import { usePortfolioMotion } from '@/hooks/usePortfolioMotion';
+import { scrollToY, useSmoothScroll } from '@/hooks/useSmoothScroll';
+import { useAnalytics } from '@/utils/analytics';
 
-type GridColumns = 1 | 2 | 3;
-
-const GRID_COLS_KEY = 'portfolio-grid-columns';
-
-const GRID_CLASS: Record<GridColumns, string> = {
-  1: 'grid-cols-1',
-  2: 'grid-cols-1 md:grid-cols-2',
-  3: 'grid-cols-1 md:grid-cols-3',
-};
-
-const DENSITY_ICONS = [
-  { cols: 2 as GridColumns, Icon: Columns2, label: '2 columns' },
-  { cols: 3 as GridColumns, Icon: Columns3, label: '3 columns' },
-];
-
-function SkeletonCard() {
-  return (
-    <div className="glass-effect border border-gray-600 rounded-xl overflow-hidden h-full flex flex-col animate-pulse">
-      <div className="aspect-video bg-gray-700/40 flex-shrink-0" />
-      <div className="p-6 flex flex-col flex-1 gap-3">
-        <div className="flex justify-between items-start gap-2">
-          <div className="h-5 bg-gray-700/50 rounded w-2/3" />
-          <div className="h-8 w-8 bg-gray-700/30 rounded" />
-        </div>
-        <div className="h-5 bg-gray-700/30 rounded w-1/3" />
-        <div className="flex gap-2 mt-auto pt-3">
-          <div className="h-6 w-16 bg-gray-700/30 rounded" />
-          <div className="h-6 w-20 bg-gray-700/30 rounded" />
-          <div className="h-6 w-14 bg-gray-700/30 rounded" />
-        </div>
-      </div>
-    </div>
-  );
-}
+type Status = 'finished' | 'ongoing';
+const ROLES = ['AI Engineer', 'Data Scientist', 'Machine Learning Engineer', 'Forward Deployed Engineer', 'Tech Consultant', 'AI Practitioner', 'Hip-hop Dancer', 'Homecook'];
+const RETURN_KEY = 'portfolio-return-to';
+let opened = false; // the opening plays once per visit
 
 export default function Portfolio() {
   const [, navigate] = useLocation();
-  const [activeStatus, setActiveStatus] = useState<'finished' | 'ongoing'>('finished');
-  const [flippedProject, setFlippedProject] = useState<number | null>(null);
-  const bioRotateX = useSpring(0, { stiffness: 300, damping: 30 });
-  const bioRotateY = useSpring(0, { stiffness: 300, damping: 30 });
-  const [isLandscapeMobile, setIsLandscapeMobile] = useState(false);
-  const [gridColumns, setGridColumnsState] = useState<GridColumns>(() => {
-    try {
-      const stored = localStorage.getItem(GRID_COLS_KEY);
-      return stored === '3' ? 3 : 2;
-    } catch { return 2; }
-  });
-
+  const [status, setStatus] = useState<Status>('finished');
+  const [open, setOpen] = useState(opened);
+  const [pastHero, setPastHero] = useState(false);
+  const hero = useRef<HTMLElement>(null);
+  const stage = useRef<StageHandle>(null);
   const { trackPageViewDebounced, trackProjectClick } = useAnalytics();
   const { isAuthenticated } = useAuth();
-  const bioBoxRef = useRef<HTMLDivElement>(null);
+  const { reducedMotion } = usePortfolioMotion();
+  useSmoothScroll(!reducedMotion);
 
-  const setGridColumns = (cols: GridColumns) => {
-    setGridColumnsState(cols);
-    try { localStorage.setItem(GRID_COLS_KEY, String(cols)); } catch {}
-  };
+  useEffect(() => { if (!isAuthenticated) trackPageViewDebounced('/'); }, [trackPageViewDebounced, isAuthenticated]);
 
+  // Never hold the page back for the opening, even if the graphics are slow to start.
   useEffect(() => {
-    if (!isAuthenticated) trackPageViewDebounced('/');
-  }, [trackPageViewDebounced, isAuthenticated]);
-
-  useEffect(() => {
-    const check = () => {
-      const isMobile = window.innerWidth < 768;
-      const isLandscape = window.innerWidth > window.innerHeight;
-      setIsLandscapeMobile(isMobile && isLandscape);
-    };
-    check();
-    window.addEventListener('resize', check);
-    window.addEventListener('orientationchange', check);
-    return () => {
-      window.removeEventListener('resize', check);
-      window.removeEventListener('orientationchange', check);
-    };
+    const timer = window.setTimeout(() => setOpen(true), 1500);
+    return () => window.clearTimeout(timer);
   }, []);
-
-  // Un-flip card when clicking outside any card
   useEffect(() => {
-    const handleClickOutside = (event: Event) => {
-      const target = event.target as Element;
-      if (!target.closest('[data-project-card]')) {
-        setFlippedProject(null);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('touchstart', handleClickOutside);
-    };
+    const observer = new IntersectionObserver(([entry]) => setPastHero(!entry.isIntersecting), { rootMargin: '-25% 0px 0px' });
+    if (hero.current) observer.observe(hero.current);
+    return () => observer.disconnect();
   }, []);
+  useEffect(() => { if (open) opened = true; }, [open]);
 
-  const handleBioMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!bioBoxRef.current) return;
-    const rect = bioBoxRef.current.getBoundingClientRect();
-    const tiltX = -((e.clientY - rect.top - rect.height / 2) / rect.height) * 15;
-    const tiltY = ((e.clientX - rect.left - rect.width / 2) / rect.width) * 15;
-    bioRotateX.set(tiltX);
-    bioRotateY.set(tiltY);
+  const { data: projects = [], isLoading, isError, refetch } = useQuery<Project[]>({ queryKey: ['/api/projects-simple'] });
+  const { data: siteSettings } = useQuery<SiteSettings>({ queryKey: ['/api/site-settings-simple'] });
+  const shown = projects.filter(project => (project.status || 'finished') === status);
+
+  // Coming back from a project page lands on that project again.
+  const ready = shown.length > 0;
+  useLayoutEffect(() => {
+    if (!ready) return;
+    let id: string | null = null;
+    try { id = sessionStorage.getItem(RETURN_KEY); sessionStorage.removeItem(RETURN_KEY); } catch { /* private mode */ }
+    const index = id ? shown.findIndex(project => String(project.id) === id) : -1;
+    if (index >= 0) requestAnimationFrame(() => stage.current?.goTo(index, true));
+  }, [ready]);
+
+  const view = (project: Project) => {
+    if (!isAuthenticated) trackProjectClick(project.id, 'view');
+    score.strike();
+    navigate(`/projects/${project.id}`);
   };
-
-  const { data: projects = [], isLoading: projectsLoading } = useQuery<Project[]>({
-    queryKey: ["/api/projects-simple"],
-  });
-
-  const { data: siteSettings } = useQuery<SiteSettings>({
-    queryKey: ["/api/site-settings-simple"],
-  });
-
-  if (projectsLoading) {
-    const skeletonCount = gridColumns * 2;
-    return (
-      <div className="min-h-screen neural-network-bg">
-        <AmbientBackground />
-      <Header siteSettings={siteSettings} />
-        <main className={`container mx-auto pt-0 pb-12 ${isLandscapeMobile ? 'px-0' : 'px-4 sm:px-6'}`}>
-          <div className="mb-24 max-w-4xl mx-auto">
-            <div className="blue-glow rounded-2xl p-4 sm:p-6 md:p-8 animate-pulse">
-              <div className="h-5 bg-gray-700/40 rounded w-full mb-3" />
-              <div className="h-5 bg-gray-700/40 rounded w-4/5 mx-auto" />
-            </div>
-          </div>
-          <div className="mb-8 text-center">
-            <div className="h-10 bg-gray-700/30 rounded w-52 mx-auto mb-4 animate-pulse" />
-            <div className="w-24 h-1 bg-royal-500 mx-auto rounded-full mb-8" />
-          </div>
-          <div className={`grid ${GRID_CLASS[gridColumns]} gap-4 sm:gap-6 md:gap-8 max-w-7xl mx-auto ${isLandscapeMobile ? 'px-2' : 'px-4 sm:px-0'}`}>
-            {Array.from({ length: skeletonCount }).map((_, i) => (
-              <SkeletonCard key={i} />
-            ))}
-          </div>
-        </main>
-      </div>
-    );
-  }
-
-  const filteredProjects = projects.filter(p => (p.status || 'finished') === activeStatus);
-  const showViewButton = activeStatus === 'finished';
 
   return (
-    <div className="min-h-screen neural-network-bg">
-      <AmbientBackground />
-      <Header siteSettings={siteSettings} />
-      <main className={`container mx-auto pt-0 pb-12 ${isLandscapeMobile ? 'px-0' : 'px-4 sm:px-6'}`}>
+    <div className="site">
+      <SiteNav
+        left={<button type="button" className="brand" data-hidden={!pastHero || undefined} tabIndex={pastHero ? 0 : -1} onClick={() => scrollToY(0)}>Brian Lu</button>}
+        right={<a href="/admin" className="nav-button nav-admin">Admin</a>}
+      />
+      <main>
+        <header ref={hero} className="hero" data-open={open || undefined}>
+          <GlassName onReady={() => setOpen(true)} />
+          <div className="hero-text page-gutter">
+            <h1><span>Kuan-I</span> (Brian) Lu</h1>
+            <p>AI/ML/DS Project Portfolio</p>
+          </div>
+        </header>
 
-        {/* Bio Section */}
-        {siteSettings && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="mb-24 max-w-4xl mx-auto"
-          >
-            <motion.div
-              ref={bioBoxRef}
-              className={`blue-glow rounded-2xl p-4 sm:p-6 md:p-8 text-center cursor-pointer ${isLandscapeMobile ? 'mx-2' : 'mx-4 sm:mx-0'}`}
-              onMouseMove={handleBioMouseMove}
-              onMouseLeave={() => { bioRotateX.set(0); bioRotateY.set(0); }}
-              style={{ transformStyle: "preserve-3d", rotateX: bioRotateX, rotateY: bioRotateY }}
-            >
-              <p className="portfolio-serif font-bold tracking-wide text-gray-300 text-base sm:text-lg lg:text-xl leading-relaxed">
-                {siteSettings.bio}
-              </p>
-            </motion.div>
-          </motion.div>
-        )}
+        <section className="intro page-gutter" aria-label="Introduction">
+          <p className="bio">{siteSettings?.bio}</p>
+          <div className="intro-side">
+            <p className="roles">{ROLES.join(', ')}</p>
+            {!!siteSettings?.logoUrls?.length && (
+              <div className="schools">
+                {siteSettings.logoUrls.map((url, i) => (
+                  <span key={url + i}>
+                    <img src={url} alt="" />
+                    <i style={{ mask: `url("${url}") center / contain no-repeat`, WebkitMask: `url("${url}") center / contain no-repeat` }} />
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
 
-        {/* My Projects Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="mb-8 text-center"
-        >
-          <h2 className="portfolio-serif text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-bold text-white mb-4">
-            My Projects
-          </h2>
-          <div className="w-24 h-1 bg-royal-500 mx-auto rounded-full mb-8" />
-
-          <div className="flex flex-col items-center gap-3">
-            {/* Finished / Ongoing pill toggle */}
-            <div className="project-status-toggle">
-              <motion.div
-                className="project-status-thumb"
-                animate={{ x: activeStatus === 'finished' ? 0 : '100%' }}
-                transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-              />
-              <button
-                onClick={() => { setActiveStatus('finished'); setFlippedProject(null); }}
-                className={`project-status-label${activeStatus === 'finished' ? ' active' : ''}`}
-              >
-                Finished
-              </button>
-              <button
-                onClick={() => { setActiveStatus('ongoing'); setFlippedProject(null); }}
-                className={`project-status-label${activeStatus === 'ongoing' ? ' active' : ''}`}
-              >
-                Ongoing
-              </button>
-            </div>
-
-            {/* Grid density picker — desktop only */}
-            <div
-              className="hidden md:flex items-center gap-0.5 rounded-full px-2 py-1.5"
-              style={{
-                background: 'rgba(15, 20, 38, 0.5)',
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)',
-                border: '1px solid rgba(255,255,255,0.06)',
-                boxShadow: '4px 4px 10px rgba(0,0,0,0.4), -2px -2px 6px rgba(255,255,255,0.015), inset 2px 2px 5px rgba(0,0,0,0.3)',
-              }}
-            >
-              {DENSITY_ICONS.map(({ cols, Icon, label }) => (
-                <button
-                  key={cols}
-                  type="button"
-                  title={label}
-                  onClick={() => { setGridColumns(cols); setFlippedProject(null); }}
-                  className={`p-1.5 rounded-full transition-all duration-200 ${
-                    gridColumns === cols
-                      ? 'text-royal-300 shadow-[0_0_8px_hsla(225,73%,70%,0.3)]'
-                      : 'text-gray-600 hover:text-gray-400'
-                  }`}
-                  style={gridColumns === cols ? { background: 'rgba(65,105,225,0.2)' } : {}}
-                >
-                  <Icon size={14} />
-                </button>
-              ))}
+        <section className="index page-gutter" aria-labelledby="projects-title">
+          <div className="index-head">
+            <h2 id="projects-title" className="display">My Projects</h2>
+            <div className="switch" role="group" aria-label="Project status" data-side={status}>
+              <button type="button" aria-pressed={status === 'finished'} onClick={() => setStatus('finished')}>Finished</button>
+              <button type="button" aria-pressed={status === 'ongoing'} onClick={() => setStatus('ongoing')}>Ongoing</button>
             </div>
           </div>
-        </motion.div>
-
-        {/* Project Grid */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeStatus}
-            data-project-grid
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -12 }}
-            transition={{ duration: 0.25 }}
-            className={`grid ${GRID_CLASS[gridColumns]} gap-4 sm:gap-6 md:gap-8 max-w-7xl mx-auto relative z-10 ${isLandscapeMobile ? 'px-2' : 'px-4 sm:px-0'}`}
-          >
-            {filteredProjects.length === 0 ? (
-              <div className="col-span-full text-center py-20">
-                <p className="portfolio-serif text-2xl text-gray-500">Coming soon...</p>
-              </div>
-            ) : (
-              filteredProjects.map((project, idx) => (
-                <motion.div
-                  key={project.id}
-                  initial={{ opacity: 0, transform: 'perspective(900px) translateY(50px) rotateX(30deg)' }}
-                  whileInView={{ opacity: 1, transform: 'perspective(900px) translateY(0px) rotateX(0deg)' }}
-                  viewport={{ once: true, margin: '-80px' }}
-                  transition={{
-                    delay: idx * 0.07,
-                    duration: 0.7,
-                    type: 'spring',
-                    stiffness: 70,
-                    damping: 18,
-                  }}
-                  className="h-full"
-                >
-                  <ProjectCard
-                    project={project}
-                    isFlipped={flippedProject === project.id}
-                    onToggleFlipped={() =>
-                      setFlippedProject(flippedProject === project.id ? null : project.id)
-                    }
-                    onViewProject={() => {
-                      if (!isAuthenticated) trackProjectClick(project.id, 'view');
-                      navigate(`/projects/${project.id}`);
-                    }}
-                    showViewButton={showViewButton}
-                  />
-                </motion.div>
-              ))
+          {isLoading ? <div className="index-wait" role="status"><span className="sr-only">Loading projects</span>{Array.from({ length: 6 }, (_, i) => <i key={i} />)}</div>
+            : isError ? <p className="index-note">The projects could not load. <button type="button" onClick={() => refetch()}>Try again</button></p>
+            : !shown.length ? <p className="index-note">Coming soon...</p>
+            : (
+              <ol>
+                {shown.map((project, i) => (
+                  <li key={project.id}>
+                    <button type="button" onClick={() => stage.current?.goTo(i)} onPointerEnter={event => { if (event.pointerType === 'mouse') score.hover(); }}>
+                      <span>{project.title}</span>
+                      <small>{project.category}</small>
+                    </button>
+                  </li>
+                ))}
+              </ol>
             )}
-          </motion.div>
-        </AnimatePresence>
+        </section>
+
+        {ready && (
+          <section aria-label={status === 'finished' ? 'Finished projects' : 'Ongoing projects'}>
+            <ProjectStage key={status} ref={stage} projects={shown} showViewButton={status === 'finished'} onView={view} />
+          </section>
+        )}
       </main>
-
-      <ContactSection siteSettings={siteSettings} isLandscapeMobile={isLandscapeMobile} />
-
-      <ScrollToTop />
+      <ContactSection siteSettings={siteSettings} />
     </div>
   );
 }

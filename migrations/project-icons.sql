@@ -3,4 +3,5 @@
 CREATE TABLE IF NOT EXISTS project_icons (
   key varchar(255) PRIMARY KEY, project_id integer, form varchar(120) NOT NULL, path text,
   kind varchar(20) NOT NULL, tried text[] NOT NULL DEFAULT '{}', created_at timestamp NOT NULL DEFAULT NOW());
-CREATE UNIQUE INDEX IF NOT EXISTS project_icons_one_of_each ON project_icons ((split_part(regexp_replace(form, '^(cast|mark):', ''), '-', 1))) WHERE kind = 'drawing';
+ALTER TABLE project_icons ADD COLUMN IF NOT EXISTS model text, ADD COLUMN IF NOT EXISTS still text;
+CREATE UNIQUE INDEX IF NOT EXISTS project_icons_one_family ON project_icons ((split_part(regexp_replace(form, '^(cast|mark|model):', ''), '-', 1))) WHERE kind = 'drawing';

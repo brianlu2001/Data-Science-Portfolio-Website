@@ -250,6 +250,14 @@ test('analytics count page views, opens and reports for every project', async ()
   assert.deepEqual(summary.projects.find((p: any) => p.projectId === project.id), { projectId:project.id,projectTitle:'Counted project',pageViews:2,opens:1,reports:1 });
   assert.equal((await request('/api/projects/'+project.id,'DELETE',undefined,cookie)).status,200);
 });
+test('only the still pictures of 3D icons are public', async () => {
+  assert.equal((await request('/api/project-icon?still=model:none-here')).status,404);
+  for (const still of ["model:x' OR 1=1--",'mark:bed','../x']) assert.equal((await request(`/api/project-icon?still=${encodeURIComponent(still)}`)).status,400,still);
+  await database.pool.query("CREATE TABLE IF NOT EXISTS project_icons (key varchar(255) PRIMARY KEY, project_id integer, form varchar(120) NOT NULL, path text, kind varchar(20) NOT NULL, tried text[] NOT NULL DEFAULT '{}', model text, still text)");
+  await database.pool.query("INSERT INTO project_icons(key,form,kind,still) VALUES('lamp','model:lamp-lamp','drawing',$1)",[Buffer.from('picture').toString('base64')]);
+  const picture = await request('/api/project-icon?still=model:lamp-lamp');
+  assert.equal(picture.status,200); assert.equal(picture.headers.get('content-type'),'image/webp'); assert.match(picture.headers.get('cache-control')!,/immutable/); assert.equal(await picture.text(),'picture');
+});
 test('previews accept their branch address, and only the site list leaves out embedded reports', async () => {
   process.env.VERCEL = '1'; process.env.VERCEL_BRANCH_URL = 'site-git-branch.vercel.app';
   try {

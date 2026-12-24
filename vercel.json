@@ -4,9 +4,10 @@
   "outputDirectory": "dist/public",
   "devCommand": "npm run dev",
   "installCommand": "npm ci --include=dev",
+  "fluid": true,
   "functions": {
     "api/project-icon.ts": {
-      "maxDuration": 60
+      "maxDuration": 300
     }
   },
   "rewrites": [

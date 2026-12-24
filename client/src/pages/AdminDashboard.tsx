@@ -117,7 +117,7 @@ export default function AdminDashboard() {
       projectForm.reset();
       toast({
         title: "Success",
-        description: "Project created. Its icon is being cast.",
+        description: "Project created. Its 3D icon is being designed, which takes one to three minutes. Leave this page open until it appears.",
       });
     },
     onError: (error) => {

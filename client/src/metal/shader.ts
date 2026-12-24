@@ -1,7 +1,54 @@
 export const VERTEX = `#version 300 es
 in vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`;
 
-export const FRAGMENT = `#version 300 es
+// The part of the shader that shows modelled objects is compiled only when a project has one.
+const MODEL = `
+precision highp sampler3D;
+precision highp usampler3D;
+uniform sampler3D uFieldA,uFieldB;
+uniform usampler3D uNearA,uNearB;
+uniform sampler2D uPartsA,uPartsB;
+uniform int uCountA,uCountB;
+uniform vec4 uHeadA[4],uHeadB[4];
+float solid(int kind,vec3 p,vec3 s,float r){ // the same solids as shared/model.ts
+  if(kind==0){vec3 q=abs(p)-s+r;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
+  if(kind==1){float k=length(p/s),g=length(p/(s*s));return k<1e-4?-min(s.x,min(s.y,s.z)):k*(k-1.)/g;}
+  if(kind==2){vec2 w=vec2((length(p.xz/s.xz)-1.)*min(s.x,s.z)+r,abs(p.y)-s.y+r);return min(max(w.x,w.y),0.)+length(max(w,0.))-r;}
+  if(kind==3){vec2 e=max(s.xz-r,.001);float h=s.y-r;vec2 q=vec2(length(p.xz),p.y),k1=vec2(e.y,h),k2=vec2(e.y-e.x,2.*h);
+    vec2 a=vec2(q.x-min(q.x,q.y<0.?e.x:e.y),abs(q.y)-h),b=q-k1+k2*clamp(dot(k1-q,k2)/dot(k2,k2),0.,1.);
+    return (b.x<0.&&a.y<0.?-1.:1.)*sqrt(min(dot(a,a),dot(b,b)))-r;}
+  if(kind==4){float h=radians(clamp(s.z,1.,360.))*.5;vec2 c=vec2(sin(h),cos(h));p.x=abs(p.x);
+    float l=c.y*p.x>c.x*p.y?dot(p.xy,c):length(p.xy);return sqrt(max(dot(p,p)+s.x*s.x-2.*s.x*l,0.))-s.y;}
+  if(kind==5){float t=clamp(p.y,-s.y,s.y);return length(vec3(p.x,p.y-t,p.z))-mix(s.x,s.z,t/s.y*.5+.5);}
+  vec3 e=s-r;float u=abs(p.x),n=length(vec2(2.*e.y,e.x)),f=max((u*2.*e.y+(p.y-e.y)*e.x)/n,-e.y-p.y),z=abs(p.z)-e.z;
+  if(f>0.){float t=clamp(((u-e.x)*-e.x+(p.y+e.y)*2.*e.y)/(n*n),0.,1.);
+    f=min(length(vec2(u-e.x+e.x*t,p.y+e.y-2.*e.y*t)),length(vec2(max(u-e.x,0.),p.y+e.y)));}
+  return min(max(f,z),0.)+length(max(vec2(f,z),0.))-r;}
+float model(sampler3D field,usampler3D near,sampler2D parts,int count,vec4 head[4],vec3 p){
+  p.xz*=rot(.2*sin(uTime*.45));p+=.018*sin(p.yzx*vec3(3.4,2.9,3.1)+uTime*vec3(.9,.7,.5)); // liquid, never quite flat
+  vec3 c=clamp(p,-1.27,1.27);
+  // Away from the surface one lookup is enough. Close to it, the real solids give clean edges and reflections.
+  float rough=textureLod(field,c/2.6+.5,0.).r+length(p-c),d=9.;
+  if(rough>.03)return rough*.8;
+  uint mask=texelFetch(near,ivec3(clamp((c/2.6+.5)*48.,0.,47.)),0).r; // the few parts that matter here
+  vec4 a=head[0],b=head[1],e=head[2];float s=head[3].x;
+  vec3 o=p/s+vec3(a.w,b.w,e.w),q=vec3(dot(a.xyz,o),dot(b.xyz,o),dot(e.xyz,o));
+  for(int i=1;i<=count;i++){
+    if((mask>>uint(i)&1u)==0u)continue;
+    vec4 at=texelFetch(parts,ivec2(0,i),0),x=texelFetch(parts,ivec2(1,i),0);
+    int code=int(x.w+.5),kind=code&7,mirror=code>>4;bool cut=(code&8)>0;
+    vec3 v=q;if((mirror&1)>0)v.x=abs(v.x);if((mirror&2)>0)v.z=abs(v.z);v-=at.xyz;
+    vec4 z=texelFetch(parts,ivec2(3,i),0);float k=z.w;
+    if(length(v)-at.w>(cut?-d:d)+k)continue;
+    vec4 y=texelFetch(parts,ivec2(2,i),0);
+    float g=solid(kind,vec3(dot(x.xyz,v),dot(y.xyz,v),dot(z.xyz,v)),texelFetch(parts,ivec2(4,i),0).xyz,y.w);
+    if(cut)g=-g;
+    float h=k>0.?max(k-abs(d-g),0.)/k:0.;h*=h*k*.25;
+    d=cut?max(d,g)+h:min(d,g)-h;}
+  return mix(d*s,rough,smoothstep(.018,.03,rough))*.8;} // no seam where the two meet
+`;
+
+export const fragment = (models: boolean) => `#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform vec2 uRes;      // canvas size
@@ -87,7 +134,9 @@ float detect(vec3 p){
   float d=min(capsule(q,vec3(.9,.82,0.),vec3(.48,.82,0.),r),capsule(q,vec3(.9,.82,0.),vec3(.9,.42,0.),r));
   vec3 o=p;o.y+=.03*sin(uTime);return min(d,length(o)-.42-.03*sin(o.x*6.+uTime)*sin(o.y*6.));}
 
+${models ? MODEL : ''}
 float shape(int i,vec3 p,bool to){
+  ${models ? 'if(i==11)return to?model(uFieldB,uNearB,uPartsB,uCountB,uHeadB,p):model(uFieldA,uNearA,uPartsA,uCountA,uHeadA,p);' : ''}
   if(i==1)return to?mark(uMarkB,p):mark(uMarkA,p);
   if(i==2)return mono(p);if(i==3)return wave(p);if(i==4)return layers(p);if(i==5)return lattice(p);
   if(i==6)return chart(p);if(i==7)return coins(p);if(i==8)return signal(p);if(i==9)return network(p);if(i==10)return detect(p);
@@ -128,17 +177,21 @@ void main(){
   float b=dot(ro,rd),h=b*b-dot(ro,ro)+2.5;
   if(h<=0.)return;
   h=sqrt(h);float t=-b-h,far=-b+h,cov=0.,at=t,px=2.6*zoom/uRes.y;
+  ${models ? `float flow=(uFrom==11?smoothstep(.62,0.,uMix):0.)+(uTo==11?smoothstep(.38,1.,uMix):0.);
+  float touch=flow>0.?.0004:.0014,least=touch*.85; // flat faces show every step that stops short` : 'const float touch=.0014,least=.0012;'}
   for(int i=0;i<uSteps;i++){
     float d=map(ro+rd*t),a=1.-clamp(d/px,0.,1.);
     if(a>cov){cov=a;at=t;}
-    if(d<.0014)break;
-    t+=max(d*.9,.0012);if(t>far)break;}
+    if(d<touch)break;
+    t+=max(d*.9,least);if(t>far)break;}
   if(cov<.01)return;
   // Four taps for the normal and a fifth for occlusion, in a loop the compiler cannot unroll.
   vec3 p=ro+rd*at,n=vec3(0.);float ao=1.;
   for(int i=min(uSteps,0);i<5;i++){
     if(i==4){n=normalize(n);ao=clamp(map(p+n*.16)/.16,0.,1.);}
     else{vec3 e=i==0?vec3(1.,-1.,-1.):i==1?vec3(-1.,-1.,1.):i==2?vec3(-1.,1.,-1.):vec3(1.);n+=e*map(p+e*.0095);}}
+  ${models ? `// Flat faces of modelled objects would mirror one dull patch of the room: let the reflection flow.
+  n=normalize(n+flow*.17*vec3(sin(p.y*3.7+p.z*2.3+uTime*.6),sin(p.x*3.1+p.y*2.2-uTime*.5),sin(p.x*2.7-p.y*3.3+uTime*.4)));` : ''}
   vec3 r=reflect(rd,n);r.xz*=rot(-ay);r.yz*=rot(-ax);
   float f=pow(1.-max(dot(n,-rd),0.),4.);
   vec3 c=studio(r)*mix(vec3(.72,.82,.94),vec3(1.),f)*(.32+.68*ao)+vec3(.12,.36,.85)*f*.6;

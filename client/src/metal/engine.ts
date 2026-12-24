@@ -1,6 +1,7 @@
 import { FrameBudget, buildProgram, getQuality, pointer, switchToStills } from '@/lib/device';
-import { FRAGMENT, VERTEX } from './shader';
-import { SHAPES, isOutline, type FormKey } from './forms';
+import { TEXELS, compile } from '@shared/model';
+import { fragment, VERTEX } from './shader';
+import { SHAPES, hasModels, isModelled, isOutline, modelOf, type FormKey } from './forms';
 import { FIELD, loadOutline } from './outline';
 
 export interface Pose { from: FormKey; to: FormKey; mix: number }
@@ -32,6 +33,9 @@ class MetalEngine {
   private lx = 0.3; private ly = 0.25;
   private tx = 0; private ty = 0; private touchOn = 0; private speed = 0;
   private kickAt = 0; private kickSpeed = 0;
+  private solids = new Map<string, { field: WebGLTexture; near: WebGLTexture; parts: WebGLTexture; count: number; head: Float32Array } | null>();
+  private withModels = false; private upgrading = false;
+  private worker: Worker | null = null; private jobs = new Map<number, (made: { field: Float32Array; near: Uint32Array }) => void>();
   private onReady = new Set<() => void>();
 
   constructor() {
@@ -67,15 +71,15 @@ class MetalEngine {
     this.started = true;
     const gl = this.canvas.getContext('webgl2', { antialias: false, alpha: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
     if (!gl) return switchToStills(false);
+    this.withModels ||= hasModels();
     try {
-      this.uniform = await buildProgram(gl, VERTEX, FRAGMENT) as typeof this.uniform;
+      this.uniform = await buildProgram(gl, VERTEX, fragment(this.withModels)) as typeof this.uniform;
     } catch (error) {
       console.error('Metal shader failed', error);
       return switchToStills(false);
     }
     this.gl = gl;
-    gl.uniform1i(this.uniform('uMarkA'), 0);
-    gl.uniform1i(this.uniform('uMarkB'), 1);
+    this.wire();
     this.ready = true;
     this.resize();
     this.onReady.forEach(callback => callback());
@@ -83,8 +87,63 @@ class MetalEngine {
     this.wake();
   }
 
+  /** Tells the program which texture unit holds what. */
+  private wire() {
+    ['uMarkA', 'uMarkB', 'uFieldA', 'uFieldB', 'uPartsA', 'uPartsB', 'uNearA', 'uNearB'].forEach((name, i) => this.gl!.uniform1i(this.uniform(name), i < 2 ? i : i + 1));
+  }
+
+  /** The first modelled object needs a longer program. The current one keeps drawing until it is ready. */
+  private async upgrade() {
+    this.withModels = true;
+    if (!this.started) return;
+    // Never swap programs in the middle of a frame.
+    do { if (getQuality() === 'still') return; await new Promise(resolve => setTimeout(resolve, 50)); } while (!this.ready);
+    this.upgrading = true;
+    try { this.uniform = await buildProgram(this.gl!, VERTEX, fragment(true)) as typeof this.uniform; this.wire(); }
+    catch (error) { console.error('Metal shader failed', error); return switchToStills(false); }
+    this.upgrading = false;
+    this.wake();
+  }
+
+  private bake(rows: Float32Array, size: number) {
+    if (!this.worker) {
+      this.worker = new Worker(new URL('./bake.worker.ts', import.meta.url), { type: 'module' });
+      this.worker.onmessage = ({ data }) => { this.jobs.get(data.id)?.(data); this.jobs.delete(data.id); };
+      this.worker.onerror = () => switchToStills(false);
+    }
+    const id = this.solids.size;
+    return new Promise<{ field: Float32Array; near: Uint32Array }>(resolve => { this.jobs.set(id, resolve); this.worker!.postMessage({ id, rows, size }); });
+  }
+
+  private async prepareModel(key: FormKey) {
+    if (this.solids.has(key)) return;
+    const icon = modelOf(key);
+    if (!icon) return;
+    this.solids.set(key, null);
+    if (!this.withModels) void this.upgrade();
+    const rows = compile(icon.model), size = getQuality() === 'high' ? 72 : 56, { field, near } = await this.bake(rows, size), gl = this.gl;
+    if (!gl) { this.solids.delete(key); return; }
+    const texture = (target: number, filter: number) => {
+      const made = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(target, made);
+      for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(target, name, value);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      return made;
+    };
+    const volume = texture(gl.TEXTURE_3D, gl.LINEAR);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, size, size, size, 0, gl.RED, gl.FLOAT, field);
+    const nearby = texture(gl.TEXTURE_3D, gl.NEAREST);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32UI, 48, 48, 48, 0, gl.RED_INTEGER, gl.UNSIGNED_INT, near);
+    const parts = texture(gl.TEXTURE_2D, gl.NEAREST), count = icon.model.parts.length;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, TEXELS, count + 1, 0, gl.RGBA, gl.FLOAT, rows);
+    this.solids.set(key, { field: volume, near: nearby, parts, count, head: rows.slice(0, 16) });
+    this.wake();
+  }
+
   /** Loads a logo ahead of time so it is ready before it scrolls in. */
   prepare(key: FormKey) {
+    if (isModelled(key)) return void this.prepareModel(key);
     if (!isOutline(key) || this.marks.has(key)) return;
     this.marks.set(key, null);
     loadOutline(key).then(field => {
@@ -164,6 +223,17 @@ class MetalEngine {
     } else this.touchOn = 0;
 
     const index = (key: FormKey, unit: number) => {
+      if (isModelled(key)) {
+        const solid = this.solids.get(key);
+        // Until everything is loaded, the object is still a drop of metal.
+        if (!solid || !this.withModels || this.upgrading) { this.prepare(key); return 0; }
+        gl.activeTexture(gl.TEXTURE3 + unit); gl.bindTexture(gl.TEXTURE_3D, solid.field);
+        gl.activeTexture(gl.TEXTURE5 + unit); gl.bindTexture(gl.TEXTURE_2D, solid.parts);
+        gl.activeTexture(gl.TEXTURE7 + unit); gl.bindTexture(gl.TEXTURE_3D, solid.near);
+        gl.uniform1i(u(unit ? 'uCountB' : 'uCountA'), solid.count);
+        gl.uniform4fv(u(unit ? 'uHeadB[0]' : 'uHeadA[0]'), solid.head);
+        return SHAPES.indexOf('model');
+      }
       if (!isOutline(key)) return SHAPES.indexOf(key as (typeof SHAPES)[number]);
       const texture = this.marks.get(key);
       if (!texture) { this.prepare(key); return 0; }

@@ -30,6 +30,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { GripVertical, MoreVertical, ArrowLeftRight, Edit2, Trash2 } from 'lucide-react';
 import { type Project } from '@shared/schema';
+import { formFor } from '@/metal/forms';
+import Poster from '@/metal/Poster';
 
 interface SortableProjectItemProps {
   project: Project;
@@ -54,6 +56,7 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
     opacity: isDragging ? 0.5 : 1,
   };
 
+  const editing = React.useRef(false);
   const otherStatus = project.status === 'finished' ? 'Ongoing' : 'Finished';
 
   return (
@@ -87,6 +90,11 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
                   <span className="text-gray-400 text-xs">No Image</span>
                 </div>
               )}
+            </div>
+
+            {/* Metal icon, as shown on the home page */}
+            <div className="list-icon hidden sm:block" title={project.iconPending ? 'Casting the icon' : 'Project icon'} data-busy={project.iconPending || undefined}>
+              <Poster form={formFor(project)} />
             </div>
 
             {/* Project Info */}
@@ -128,6 +136,11 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
                   align="end"
+                  onCloseAutoFocus={(event) => {
+                    // Editing moves up to the form; giving focus back to this button would scroll down again.
+                    if (editing.current) event.preventDefault();
+                    editing.current = false;
+                  }}
                   className="bg-gray-900 border-gray-700 text-gray-200 min-w-[180px]"
                 >
                   <DropdownMenuItem
@@ -139,7 +152,7 @@ function SortableProjectItem({ project, onEdit, onDelete, onMove }: SortableProj
                   </DropdownMenuItem>
                   <DropdownMenuSeparator className="bg-gray-700" />
                   <DropdownMenuItem
-                    onClick={() => onEdit(project)}
+                    onClick={() => { editing.current = true; onEdit(project); }}
                     className="gap-2 cursor-pointer hover:bg-gray-800 focus:bg-gray-800"
                   >
                     <Edit2 size={14} />

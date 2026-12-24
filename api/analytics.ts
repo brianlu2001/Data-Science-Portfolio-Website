@@ -37,6 +37,11 @@ export default endpoint(['GET','POST'], async (req, res) => {
   const clicks = await query('SELECT COUNT(*) AS count FROM project_clicks WHERE timestamp BETWEEN $1 AND $2', values);
   const top = await query(`SELECT p.id,p.title,COUNT(*) AS clicks FROM project_clicks pc JOIN projects p ON p.id=pc.project_id
     WHERE pc.timestamp BETWEEN $1 AND $2 GROUP BY p.id,p.title ORDER BY clicks DESC LIMIT 10`, values);
+  const projects = await query(`SELECT p.id,p.title,
+      (SELECT COUNT(*) FROM page_views v WHERE v.page='/projects/' || p.id AND v.timestamp BETWEEN $1 AND $2) AS views,
+      COUNT(pc.id) FILTER (WHERE pc.click_type='view') AS opens, COUNT(pc.id) FILTER (WHERE pc.click_type='report') AS reports
+    FROM projects p LEFT JOIN project_clicks pc ON pc.project_id=p.id AND pc.timestamp BETWEEN $1 AND $2
+    GROUP BY p.id,p.title ORDER BY views DESC,opens DESC,p.sort_order`, values);
   const daily = await query(`WITH dates AS (SELECT generate_series($1::date,$2::date,'1 day'::interval)::date AS date),
     views AS (SELECT timestamp::date AS date,COUNT(*) AS count FROM page_views WHERE timestamp BETWEEN $1 AND $2 GROUP BY 1),
     clicks AS (SELECT timestamp::date AS date,COUNT(*) AS count FROM project_clicks WHERE timestamp BETWEEN $1 AND $2 GROUP BY 1)
@@ -44,5 +49,6 @@ export default endpoint(['GET','POST'], async (req, res) => {
     LEFT JOIN views USING(date) LEFT JOIN clicks USING(date) ORDER BY dates.date`, values);
   return res.json({ totalPageViews: Number(views.rows[0].count), totalProjectClicks: Number(clicks.rows[0].count),
     topProjects: top.rows.map(r => ({ projectId:r.id,projectTitle:r.title,clicks:Number(r.clicks) })),
+    projects: projects.rows.map(r => ({ projectId:r.id,projectTitle:r.title,pageViews:Number(r.views),opens:Number(r.opens),reports:Number(r.reports) })),
     dailyStats: daily.rows.map(r => ({ date:r.date,pageViews:Number(r.views),projectClicks:Number(r.clicks) })) });
 });

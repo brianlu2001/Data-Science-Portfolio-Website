@@ -4,6 +4,7 @@ import { useLocation } from 'wouter';
 import type { Project, SiteSettings } from '@shared/schema';
 import ContactSection from '@/components/ContactSection';
 import ProjectStage, { type StageHandle } from '@/components/ProjectStage';
+import RoleTypewriter from '@/components/RoleTypewriter';
 import SiteNav from '@/components/SiteNav';
 import GlassName from '@/glass/GlassName';
 import { score } from '@/audio/score';
@@ -13,7 +14,11 @@ import { scrollToY, useSmoothScroll } from '@/hooks/useSmoothScroll';
 import { useAnalytics } from '@/utils/analytics';
 
 type Status = 'finished' | 'ongoing';
-const ROLES = ['AI Engineer', 'Data Scientist', 'Machine Learning Engineer', 'Forward Deployed Engineer', 'Tech Consultant', 'AI Practitioner', 'Hip-hop Dancer', 'Homecook'];
+/** Sets the bio's opening sentence as a heading; the words themselves come from the admin unchanged. */
+function splitBio(bio = '') {
+  const [, lead = '', rest = bio] = /^\s*([^\n.!?]{8,90}[.!?])\s+([\s\S]+)$/.exec(bio) ?? [];
+  return { lead, paragraphs: rest.split(/\n\s*\n/).map(text => text.trim()).filter(Boolean) };
+}
 const RETURN_KEY = 'portfolio-return-to';
 let opened = false; // the opening plays once per visit
 
@@ -43,9 +48,11 @@ export default function Portfolio() {
   }, []);
   useEffect(() => { if (open) opened = true; }, [open]);
 
-  const { data: projects = [], isLoading, isError, refetch } = useQuery<Project[]>({ queryKey: ['/api/projects-simple'] });
+  const { data: projects = [], isLoading, isError, refetch } = useQuery<Project[]>({ queryKey: ['/api/projects-simple?view=card'] });
   const { data: siteSettings } = useQuery<SiteSettings>({ queryKey: ['/api/site-settings-simple'] });
   const shown = projects.filter(project => (project.status || 'finished') === status);
+
+  const bio = splitBio(siteSettings?.bio ?? '');
 
   // Coming back from a project page lands on that project again.
   const ready = shown.length > 0;
@@ -74,14 +81,17 @@ export default function Portfolio() {
           <GlassName onReady={() => setOpen(true)} />
           <div className="hero-text page-gutter">
             <h1><span>Kuan-I</span> (Brian) Lu</h1>
-            <p>AI/ML/DS Project Portfolio</p>
+            <div>
+              <RoleTypewriter />
+              <p>AI/ML/DS Project Portfolio</p>
+            </div>
           </div>
         </header>
 
         <section className="intro page-gutter" aria-label="Introduction">
-          <p className="bio">{siteSettings?.bio}</p>
-          <div className="intro-side">
-            <p className="roles">{ROLES.join(', ')}</p>
+          <div className="bio">
+            <div className="bio-lead">
+              {bio.lead && <h2>{bio.lead}</h2>}
             {!!siteSettings?.logoUrls?.length && (
               <div className="schools">
                 {siteSettings.logoUrls.map((url, i) => (
@@ -92,6 +102,8 @@ export default function Portfolio() {
                 ))}
               </div>
             )}
+            </div>
+            <div className="bio-text">{bio.paragraphs.map((text, i) => <p key={i}>{text}</p>)}</div>
           </div>
         </section>
 

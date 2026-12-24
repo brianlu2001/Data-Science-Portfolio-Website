@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
-import { queryClient, updateProjectCache } from "@/lib/queryClient";
+import { queryClient, refreshProjects, updateProjectCache } from "@/lib/queryClient";
 import { apiRequest } from "@/lib/queryClient";
 import { isUnauthorizedError } from "@/lib/authUtils";
 import { insertProjectSchema, insertSiteSettingsSchema, type Project, type SiteSettings } from "@shared/schema";
@@ -25,6 +25,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { BarChart3, Users, Eye, MousePointer, Settings, LogOut, Plus, Upload, Edit2, Trash2, X, GripVertical, Wand2 } from "lucide-react";
 import AnalyticsCharts from "@/components/AnalyticsCharts";
 import LoginForm from "@/components/LoginForm";
+import ProjectIconPanel, { castIcon } from "@/components/ProjectIconPanel";
 
 type InsertProjectData = z.infer<typeof insertProjectSchema>;
 type InsertSiteSettingsData = z.infer<typeof insertSiteSettingsSchema>;
@@ -33,6 +34,8 @@ export default function AdminDashboard() {
   const { toast } = useToast();
   const { isAuthenticated, isLoading, logout } = useAuth();
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [deleting, setDeleting] = useState<Project | null>(null);
+  const editor = useRef<HTMLDivElement>(null);
   const [adminListStatus, setAdminListStatus] = useState<'finished' | 'ongoing'>('finished');
   const [isUploadingReport, setIsUploadingReport] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
@@ -114,7 +117,7 @@ export default function AdminDashboard() {
       projectForm.reset();
       toast({
         title: "Success",
-        description: "Project created successfully",
+        description: "Project created. Its icon is being cast.",
       });
     },
     onError: (error) => {
@@ -181,24 +184,34 @@ export default function AdminDashboard() {
     },
   });
 
+  // Every project gets its icon as soon as it exists. If that was interrupted, it is picked up here on the next visit.
+  const casting = useRef(new Set<number>());
+  useEffect(() => {
+    const next = projects.find(project => project.iconPending && !casting.current.has(project.id));
+    if (!isAuthenticated || !next) return;
+    casting.current.add(next.id);
+    castIcon({ projectId: next.id }).catch(() => undefined).finally(() => updateProjectCache(next));
+  }, [projects, isAuthenticated]);
+
   const deleteProjectMutation = useMutation({
     mutationFn: async (id: number) => {
       const response = await apiRequest("DELETE", `/api/projects/${id}`);
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/projects-simple"] });
+      refreshProjects();
       toast({
         title: "Success",
         description: "Project deleted successfully",
       });
     },
+    onError: () => toast({ title: "Error", description: "The project was not deleted. Sign in again if your session has expired.", variant: "destructive" }),
   });
 
   const updateProjectOrderMutation = useMutation({
-    mutationFn: (projects: Project[]) => apiRequest("PUT", "/api/update-project-order", { projects }),
+    mutationFn: (projects: Project[]) => apiRequest("PUT", "/api/update-project-order", { projects: projects.map(({ id, sortOrder }) => ({ id, sortOrder })) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/projects-simple"] });
+      refreshProjects();
       toast({
         title: "Success",
         description: "Project order updated successfully",
@@ -218,7 +231,7 @@ export default function AdminDashboard() {
       }
       toast({
         title: "Error",
-        description: "Failed to delete project",
+        description: "Failed to save the new order",
         variant: "destructive",
       });
     },
@@ -340,7 +353,8 @@ export default function AdminDashboard() {
       sortOrder: project.sortOrder,
     });
     
-    // No file input to clear anymore
+    // The editor is above the list, often off screen. Wait for the menu to unlock the page first.
+    window.setTimeout(() => editor.current?.scrollIntoView({ block: 'start' }), 120);
   };
 
   const cancelEditing = () => {
@@ -373,9 +387,8 @@ export default function AdminDashboard() {
     updateProjectOrderMutation.mutate(reorderedProjects);
   };
 
-  const handleDeleteProject = (id: string) => {
-    deleteProjectMutation.mutate(parseInt(id));
-  };
+  const handleDeleteProject = (id: string) => setDeleting(projects.find(project => String(project.id) === id) ?? null);
+  const editedProject = editingProject && projects.find(project => project.id === editingProject.id);
 
   return (
     <div className="min-h-screen concrete-bg">
@@ -415,7 +428,7 @@ export default function AdminDashboard() {
           </TabsList>
 
           <TabsContent value="projects" className="space-y-6">
-            <Card className="glass-effect border-gray-600">
+            <Card ref={editor} className="glass-effect border-gray-600 scroll-mt-4">
               <CardHeader>
                 <CardTitle className="text-white flex items-center gap-2">
                   {editingProject ? <Edit2 size={20} /> : <Plus size={20} />}
@@ -423,6 +436,7 @@ export default function AdminDashboard() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
+                {editedProject && <ProjectIconPanel project={editedProject} />}
                 <Form {...projectForm}>
                   <form onSubmit={projectForm.handleSubmit(handleProjectSubmit)} className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -788,6 +802,24 @@ export default function AdminDashboard() {
               </CardContent>
             </Card>
           </TabsContent>
+
+          <Dialog open={!!deleting} onOpenChange={open => { if (!open) setDeleting(null); }}>
+            <DialogContent className="bg-gray-900 border-gray-700 text-white">
+              <DialogHeader>
+                <DialogTitle>Delete this project?</DialogTitle>
+                <DialogDescription className="text-gray-400">
+                  "{deleting?.title}" and its click history will be removed for good. Its icon is kept in case you add the project again.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="gap-2">
+                <Button variant="outline" className="glass-effect border-gray-600 text-gray-300 hover:text-white" onClick={() => setDeleting(null)}>Keep project</Button>
+                <Button variant="destructive" onClick={() => {
+                  if (deleting) { deleteProjectMutation.mutate(deleting.id); if (editingProject?.id === deleting.id) cancelEditing(); }
+                  setDeleting(null);
+                }}>Delete project</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           <TabsContent value="settings">
             <Card className="glass-effect border-gray-600">

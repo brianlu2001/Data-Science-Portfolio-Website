@@ -1,8 +1,15 @@
 import { endpoint, requireAuth } from '../lib/security.js';
 import { query, transaction, camelRow } from '../lib/database.js';
 import { parse, projectSchema } from '../lib/validation.js';
+import { withIcons, type IconProject } from '../lib/icons.js';
+// Visitors only need what the home page shows. Full texts and reports stored inside the database stay out of it.
+const CARD = `id,title,simplified_description,'' AS full_description,technologies,category,image_url,github_url,status,sort_order,
+  CASE WHEN project_url LIKE 'data:%' THEN '' ELSE project_url END AS project_url,created_at,updated_at`;
 export default endpoint(['GET', 'POST'], async (req, res) => {
-  if (req.method === 'GET') return res.json((await query('SELECT * FROM projects ORDER BY sort_order ASC')).rows.map(camelRow));
+  if (req.method === 'GET') {
+    const { rows } = await query(`SELECT ${req.query.view === 'card' ? CARD : '*'} FROM projects ORDER BY sort_order ASC`);
+    return res.json(await withIcons(rows.map(camelRow) as unknown as IconProject[]));
+  }
   await requireAuth(req);
   const p = parse(projectSchema, req.body);
   const row = await transaction(async client => {

@@ -10,12 +10,13 @@ import analytics from '../api/analytics.js';
 import reports from '../api/reports.js';
 import image from '../api/upload-image.js';
 import report from '../api/upload-report.js';
+import icon from '../api/project-icon.js';
 import rewrite from '../api/rewrite-description.js';
 export function apiRouter() {
   const router = express.Router();
   const routes = { '/auth':auth, '/projects-simple':projects, '/projects/:id':project,
     '/project-by-id':projectById, '/site-settings-simple':settings, '/update-project-order':order,
-    '/analytics':analytics, '/reports':reports, '/upload-image':image, '/upload-report':report, '/rewrite-description':rewrite };
+    '/analytics':analytics, '/reports':reports, '/upload-image':image, '/upload-report':report, '/rewrite-description':rewrite, '/project-icon':icon };
   for (const [path, handler] of Object.entries(routes)) router.all(path, async (req, res, next) => {
     try {
       req.query = { ...req.query, ...req.params };

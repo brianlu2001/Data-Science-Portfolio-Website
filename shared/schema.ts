@@ -1,3 +1,4 @@
+import type { ProjectIcon } from './icon.js';
 import {
   pgTable,
   text,
@@ -112,7 +113,7 @@ export const projectClicksRelations = relations(projectClicks, ({ one }) => ({
 // Types
 export type UpsertUser = typeof users.$inferInsert;
 export type User = typeof users.$inferSelect;
-export type Project = typeof projects.$inferSelect;
+export type Project = typeof projects.$inferSelect & { icon?: ProjectIcon; iconPending?: boolean };
 export type InsertProject = typeof projects.$inferInsert;
 export type ProjectFile = typeof projectFiles.$inferSelect;
 export type InsertProjectFile = typeof projectFiles.$inferInsert;

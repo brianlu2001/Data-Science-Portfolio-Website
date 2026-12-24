@@ -22,9 +22,10 @@ void main(){
   vec3 col=light(p);
   col*=mix(.62,.86,smoothstep(.0,1.,length(p*vec2(.5,1.)))); // hold the backdrop down so the letters stay the brightest thing
   vec2 h=texture(uName,v).rg;
-  if(h.g>.3){
+  float aa=clamp(fwidth(h.g)*.8,.004,.4); // one screen pixel of softness at any size
+  if(h.g>.5-aa){
     vec2 g=vec2(texture(uName,v+vec2(e.x,0.)).r-texture(uName,v-vec2(e.x,0.)).r,texture(uName,v+vec2(0.,e.y)).r-texture(uName,v-vec2(0.,e.y)).r);
-    float mask=smoothstep(.35,.65,h.g),k=length(g),bend=2.4+1.6*uSpeed+3.*(1.-uIntro);
+    float mask=smoothstep(.5-aa,.5+aa,h.g),k=length(g),bend=2.4+1.6*uSpeed+3.*(1.-uIntro);
     vec3 z=vec3(light(p-g*bend*.86).r,light(p-g*bend).g,light(p-g*bend*1.2).b);
     vec2 m=normalize(uLight*vec2(uRes.x/uRes.y,1.)-p+1e-4);
     float rim=smoothstep(.04,.26,k),f=dot(normalize(g+1e-5),-m),sp=f*f*rim;
@@ -41,25 +42,3 @@ void main(){
   // Melt into the page colour at the bottom edge.
   col=mix(vec3(.0078,.0157,.0392),col,smoothstep(0.,.3,v.y)*uFade);
   outColor=vec4(col,1.);}`;
-
-/** Ribbed glass over a project image. uInk holds where the cursor has stirred it clear. */
-export const PANE = LIGHT + `
-uniform sampler2D uImage,uInk;uniform float uInvert,uClear,uWave;
-vec3 cold(vec3 c){float l=dot(c,vec3(.3,.59,.11));l=mix(l,1.-l,uInvert);
-  return mix(vec3(.012,.03,.085),mix(vec3(.1,.33,.85),vec3(.86,.95,1.),smoothstep(.35,.95,l)),smoothstep(.02,.75,l));}
-void main(){
-  vec2 v=gl_FragCoord.xy/uRes,p=(2.*gl_FragCoord.xy-uRes)/uRes.y;
-  vec2 g=vec2(texture(uInk,v+vec2(.02,0.)).r-texture(uInk,v-vec2(.02,0.)).r,texture(uInk,v+vec2(0.,.03)).r-texture(uInk,v-vec2(0.,.03)).r);
-  float ink=texture(uInk,v+.01*vec2(sin(v.y*40.+uTime*2.),cos(v.x*38.-uTime))).r;
-  float wipe=max(smoothstep(.22,.42,ink),uClear),lip=smoothstep(.12,.3,ink)*(1.-smoothstep(.34,.5,ink))*(1.-uClear);
-  float ribs=(.62+.38*uWave)*(1.-wipe),n=max(12.,floor(uRes.x/uRes.y*20.)),x=fract(v.x*n)-.5,l=x*2.;
-  float o=(l*l*l*.6+l*.4)*.8/n*ribs;
-  vec2 q=clamp(v+vec2(-o,uWave*.04*ribs)+g*.05*lip,.001,.999);
-  vec3 raw=texture(uImage,q).rgb,z=cold(raw);
-  z.b=cold(texture(uImage,clamp(v+(q-v)*1.18,.001,.999)).rgb).b;
-  z=z*(1.-.5*ribs*smoothstep(.3,.5,abs(x)))*1.15;
-  z+=vec3(.55,.75,1.)*ribs*.22*smoothstep(.36,.46,x)*smoothstep(.5,.47,x)+light(p)*.13;
-  z=1.-exp(-z*1.3);
-  z=mix(z,raw,wipe);
-  z+=lip*vec3(.5,.75,1.)*(.16+.9*pow(clamp(dot(g,vec2(-.6,.9)),0.,1.),1.5));
-  outColor=vec4(z,1.);}`;

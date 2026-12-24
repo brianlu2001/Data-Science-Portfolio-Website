@@ -1,3 +1,5 @@
+import { outlineOf, type FormKey } from './forms';
+
 // Turns a flat SVG mark into a signed distance field the shader can inflate into metal.
 export const FIELD = 440;
 const SPAN = 2.5; // world units covered by the texture; the mark fits inside -1..1
@@ -51,12 +53,21 @@ function blur(src: Float32Array, n: number, radius: number, passes: number) {
   return a;
 }
 
-export async function loadOutline(name: string): Promise<Float32Array> {
-  const response = await fetch(`/metal/${name}.svg`);
-  if (!response.ok) throw new Error(`No outline for ${name}`);
-  const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml');
-  const [vx, vy, vw, vh] = (svg.documentElement.getAttribute('viewBox') ?? '0 0 24 24').split(/[\s,]+/).map(Number);
-  const shape = new Path2D(Array.from(svg.querySelectorAll('path')).map(path => path.getAttribute('d') ?? '').join(' '));
+export async function loadOutline(key: FormKey): Promise<Float32Array> {
+  let path = outlineOf(key);
+  if (!path) {
+    const response = await fetch(`/metal/${key.replace('mark:', '')}.svg`);
+    if (!response.ok) throw new Error(`No outline for ${key}`);
+    const svg = new DOMParser().parseFromString(await response.text(), 'image/svg+xml');
+    path = Array.from(svg.querySelectorAll('path')).map(part => part.getAttribute('d') ?? '').join(' ');
+  }
+  const shape = new Path2D(path);
+  // Outlines come in view boxes of 24 to 640 units, so measure what is really drawn.
+  const probe = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), part = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  probe.setAttribute('style', 'position:absolute;visibility:hidden;width:0;height:0');
+  part.setAttribute('d', path); probe.append(part); document.body.append(probe);
+  const box = part.getBBox();
+  probe.remove();
   const n = FIELD, canvas = document.createElement('canvas');
   canvas.width = canvas.height = n;
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
@@ -65,16 +76,9 @@ export async function loadOutline(name: string): Promise<Float32Array> {
     ctx.setTransform(scale, 0, 0, scale, x, y); ctx.fill(shape, 'evenodd');
     return ctx.getImageData(0, 0, n, n).data;
   };
-  // Find the drawn bounds, then redraw so every mark has the same visual size.
-  const first = n / Math.max(vw, vh);
-  let pixels = draw(first, -vx * first, -vy * first);
-  let x0 = n, x1 = 0, y0 = n, y1 = 0;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (pixels[(y * n + x) * 4 + 3] > 127) {
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-  }
-  const w = (x1 - x0 + 1) / first, h = (y1 - y0 + 1) / first;
-  const scale = Math.min(n * 2.1 / SPAN / w, n * 1.8 / SPAN / h);
-  pixels = draw(scale, n / 2 - (vx + x0 / first + w / 2) * scale, n / 2 - (vy + y0 / first + h / 2) * scale);
+  // Every mark gets the same visual size.
+  const scale = Math.min(n * 2.1 / SPAN / (box.width || 1), n * 1.8 / SPAN / (box.height || 1));
+  const pixels = draw(scale, n / 2 - (box.x + box.width / 2) * scale, n / 2 - (box.y + box.height / 2) * scale);
 
   const outside = new Float64Array(n * n), inside = new Float64Array(n * n);
   for (let i = 0; i < n * n; i++) {

@@ -47,11 +47,12 @@ function letters(width: number, height: number) {
     }
     return a;
   };
-  const near = soft(size * 0.038), far = soft(size * 0.09), out = new Uint8Array(w * h * 4);
+  const near = soft(size * 0.038), far = soft(size * 0.09), edge = soft(1), out = new Uint8Array(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const from = y * w + x, to = ((h - 1 - y) * w + x) * 4;
     out[to] = near[from] * 0.6 + far[from] * 0.4;
-    out[to + 1] = pixels[from * 4];
+    // A slightly soft edge is what lets the shader place it between texture pixels, so it never shows steps.
+    out[to + 1] = edge[from];
   }
   return { data: out, w, h };
 }
@@ -70,7 +71,7 @@ export default function GlassName({ onReady }: { onReady: () => void }) {
     let request = 0, alive = true, visible = true, last = 0, time = 4, intro = reducedMotion ? 1 : 0;
     let lx = 0.25, ly = 0.2, speed = 0;
     let render: ((now: number) => void) | undefined;
-    const budget = new FrameBudget(0.4);
+    const budget = new FrameBudget(0.45);
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) { switchToStills(false); return; }
     const wake = () => { if (!request && render && visible && !document.hidden) { last = 0; request = requestAnimationFrame(render); } };
@@ -91,8 +92,8 @@ export default function GlassName({ onReady }: { onReady: () => void }) {
       const resize = () => {
         const width = canvas.clientWidth, height = canvas.clientHeight;
         if (!width || !height) return;
-        const cap = getQuality() === 'high' ? 1.5e6 : 6e5;
-        const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(cap / (width * height))) * budget.scale;
+        const cap = getQuality() === 'high' ? 3e6 : 9e5;
+        const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(cap / (width * height))) * budget.scale;
         canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio);
       };
       const cut = () => {

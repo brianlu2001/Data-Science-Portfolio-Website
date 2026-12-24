@@ -1,6 +1,6 @@
 import { FrameBudget, buildProgram, getQuality, pointer, switchToStills } from '@/lib/device';
 import { FRAGMENT, VERTEX } from './shader';
-import { SHAPES, type FormKey } from './forms';
+import { SHAPES, isOutline, type FormKey } from './forms';
 import { FIELD, loadOutline } from './outline';
 
 export interface Pose { from: FormKey; to: FormKey; mix: number }
@@ -85,9 +85,9 @@ class MetalEngine {
 
   /** Loads a logo ahead of time so it is ready before it scrolls in. */
   prepare(key: FormKey) {
-    if (!key.startsWith('logo:') || this.marks.has(key)) return;
+    if (!isOutline(key) || this.marks.has(key)) return;
     this.marks.set(key, null);
-    loadOutline(key.slice(5)).then(field => {
+    loadOutline(key).then(field => {
       const gl = this.gl;
       if (!gl) { this.marks.delete(key); return; }
       const texture = gl.createTexture();
@@ -164,7 +164,7 @@ class MetalEngine {
     } else this.touchOn = 0;
 
     const index = (key: FormKey, unit: number) => {
-      if (!key.startsWith('logo:')) return SHAPES.indexOf(key as (typeof SHAPES)[number]);
+      if (!isOutline(key)) return SHAPES.indexOf(key as (typeof SHAPES)[number]);
       const texture = this.marks.get(key);
       if (!texture) { this.prepare(key); return 0; }
       gl.activeTexture(gl.TEXTURE0 + unit);

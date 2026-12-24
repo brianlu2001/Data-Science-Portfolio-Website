@@ -59,8 +59,13 @@ export const queryClient = new QueryClient({
   },
 });
 
+/** Both lists: the full one in the admin and the light one on the home page. */
+export function refreshProjects() {
+  void queryClient.invalidateQueries({ predicate: ({ queryKey }) => String(queryKey[0]).startsWith("/api/projects-simple") });
+}
+
 export function updateProjectCache(project: Project) {
   // Detail queries otherwise remain fresh forever after a visit before editing.
-  queryClient.setQueryData([`/api/project-by-id?id=${project.id}`], project);
-  void queryClient.invalidateQueries({ queryKey: ["/api/projects-simple"] });
+  queryClient.removeQueries({ queryKey: [`/api/project-by-id?id=${project.id}`] });
+  refreshProjects();
 }

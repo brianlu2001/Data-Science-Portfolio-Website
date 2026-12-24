@@ -70,7 +70,7 @@ test('all admin routes reject anonymous callers before database work', async () 
     for (const [url,method] of [
       ['/api/auth?action=user','GET'],['/api/projects-simple','POST'],['/api/projects/1','PUT'],['/api/projects/1','PATCH'],['/api/projects/1','DELETE'],
       ['/api/site-settings-simple','PUT'],['/api/update-project-order','PUT'],['/api/upload-image','POST'],
-      ['/api/upload-report','POST'],['/api/rewrite-description','POST'],['/api/analytics?action=summary','GET'],['/legacy-guard','GET'],
+      ['/api/upload-report','POST'],['/api/rewrite-description','POST'],['/api/project-icon','GET'],['/api/project-icon','POST'],['/api/analytics?action=summary','GET'],['/legacy-guard','GET'],
     ]) assert.equal((await request(url,method,method === 'GET' ? undefined : {})).status,401,url);
     assert.equal(connections,0);
   } finally { useLocalDatabase(database.pool); }
@@ -238,4 +238,27 @@ test('concurrent login attempts share a durable limit', async () => {
   assert.equal(responses.filter(r=>r.status === 401).length,10);
   assert.equal(responses.filter(r=>r.status === 429).length,10);
   assert(responses.filter(r=>r.status === 429).every(r=>r.headers.has('retry-after')));
+});
+
+test('analytics count page views, opens and reports for every project', async () => {
+  await database.pool.query("DELETE FROM sessions WHERE sid LIKE 'limit:%'"); // earlier tests used up the sign-in allowance
+  cookie = await login();
+  const project = await (await request('/api/projects-simple','POST',{...payload,title:'Counted project'},cookie)).json();
+  for (const page of ['/', `/projects/${project.id}`, `/projects/${project.id}`]) assert.equal((await request('/api/analytics?action=pageview','POST',{page})).status,201);
+  for (const clickType of ['view','report']) assert.equal((await request('/api/analytics?action=project-click','POST',{projectId:project.id,clickType})).status,201);
+  const summary = await (await request('/api/analytics?action=summary','GET',undefined,cookie)).json();
+  assert.deepEqual(summary.projects.find((p: any) => p.projectId === project.id), { projectId:project.id,projectTitle:'Counted project',pageViews:2,opens:1,reports:1 });
+  assert.equal((await request('/api/projects/'+project.id,'DELETE',undefined,cookie)).status,200);
+});
+test('previews accept their branch address, and only the site list leaves out embedded reports', async () => {
+  process.env.VERCEL = '1'; process.env.VERCEL_BRANCH_URL = 'site-git-branch.vercel.app';
+  try {
+    const visit = (origin: string) => request('/api/analytics?action=pageview','POST',{page:'/'},undefined,{Origin:origin});
+    assert.equal((await visit('https://site-git-branch.vercel.app')).status,201);
+    assert.equal((await visit('https://other-git-branch.vercel.app')).status,403);
+  } finally { delete process.env.VERCEL; delete process.env.VERCEL_BRANCH_URL; }
+  await database.pool.query("INSERT INTO projects(title,simplified_description,project_url) VALUES('Embedded','x','data:text/html;base64,AAAA')");
+  const find = async (url: string) => (await (await request(url)).json()).find((p: any) => p.title === 'Embedded');
+  assert.equal((await find('/api/projects-simple?view=card')).projectUrl,'');
+  assert.equal((await find('/api/projects-simple')).projectUrl,'data:text/html;base64,AAAA');
 });

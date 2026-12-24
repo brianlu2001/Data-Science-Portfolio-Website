@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { usePortfolioMotion } from '@/hooks/usePortfolioMotion';
 import { useQuality } from '@/lib/device';
 import { metal } from './engine';
-import { posterFor, type FormKey } from './forms';
+import type { FormKey } from './forms';
+import Poster from './Poster';
 
 /** A single metal form, used away from the project sequence. */
 export default function MetalObject({ form, className = '' }: { form: FormKey; className?: string }) {
@@ -21,7 +22,7 @@ export default function MetalObject({ form, className = '' }: { form: FormKey; c
 
   return (
     <div ref={host} className={`metal-object ${className}`}>
-      {(quality === 'still' || !ready) && <img src={posterFor(form)} alt="" className="metal-poster" data-wait={quality !== 'still' || undefined} />}
+      {(quality === 'still' || !ready) && <Poster form={form} wait={quality !== 'still'} />}
     </div>
   );
 }

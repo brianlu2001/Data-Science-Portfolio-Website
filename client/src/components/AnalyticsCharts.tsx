@@ -14,6 +14,7 @@ interface AnalyticsSummary {
   totalPageViews: number;
   totalProjectClicks: number;
   topProjects: { projectId: number; projectTitle: string; clicks: number }[];
+  projects: { projectId: number; projectTitle: string; pageViews: number; opens: number; reports: number }[];
   dailyStats: { date: string; pageViews: number; projectClicks: number }[];
 }
 
@@ -58,7 +59,7 @@ export default function AnalyticsCharts({ className }: AnalyticsChartsProps) {
     }
   }, [timeWindow, refreshCount]);
 
-  const { data: analytics, isLoading, isError, refetch } = useQuery<AnalyticsSummary>({
+  const { data: analytics, isLoading, isError, error, refetch } = useQuery<AnalyticsSummary>({
     queryKey: ['/api/analytics', 'summary', timeWindow, startDate?.toISOString(), endDate?.toISOString()],
     queryFn: async () => {
       const params = new URLSearchParams();
@@ -68,7 +69,9 @@ export default function AnalyticsCharts({ className }: AnalyticsChartsProps) {
 
       const response = await fetch(`/api/analytics?action=summary&${params.toString()}`);
       if (!response.ok) {
-        throw new Error('Failed to fetch analytics data');
+        throw new Error(response.status === 401 ? 'Your session has expired. Sign in again.'
+          : response.status === 503 ? 'This deployment is missing a setting (database, session secret or password), so it cannot read analytics.'
+          : `The server answered with an error (${response.status}).`);
       }
       return response.json();
     },
@@ -111,6 +114,7 @@ export default function AnalyticsCharts({ className }: AnalyticsChartsProps) {
     totalPageViews: 0,
     totalProjectClicks: 0,
     topProjects: [],
+    projects: [],
     dailyStats: []
   };
 
@@ -208,7 +212,7 @@ export default function AnalyticsCharts({ className }: AnalyticsChartsProps) {
   if (isError) return (
     <div className={`space-y-4 ${className}`} role="alert">
       <h2 className="text-xl text-white">Analytics could not be loaded</h2>
-      <p className="text-gray-400">Retry, or sign in again if your session has expired.</p>
+      <p className="text-gray-400">{error instanceof Error ? error.message : 'Check your connection and retry.'}</p>
       <Button onClick={() => refetch()}>Retry analytics</Button>
     </div>
   );
@@ -425,6 +429,24 @@ export default function AnalyticsCharts({ className }: AnalyticsChartsProps) {
           </Card>
         </motion.div>
       </div>
+      <Card className="glass-effect border-gray-600">
+        <CardHeader>
+          <CardTitle className="text-white text-lg">Every Project</CardTitle>
+          <p className="text-sm text-gray-400">{getTimeWindowLabel(timeWindow)}. Your own visits while signed in are not counted.</p>
+        </CardHeader>
+        <CardContent className="p-4 sm:p-6 overflow-x-auto">
+          <table className="stats-table">
+            <thead><tr><th scope="col">Project</th><th scope="col">Page views</th><th scope="col">Opened from home</th><th scope="col">Report opened</th></tr></thead>
+            <tbody>
+              {(displayData.projects ?? []).map(project => (
+                <tr key={project.projectId}>
+                  <th scope="row">{project.projectTitle}</th><td>{project.pageViews}</td><td>{project.opens}</td><td>{project.reports}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

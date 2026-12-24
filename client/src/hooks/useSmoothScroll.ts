@@ -13,7 +13,7 @@ export function useSmoothScroll(enabled: boolean) {
   }, [enabled]);
 }
 
-export function scrollToY(top: number, immediate = false) {
-  if (lenis) lenis.scrollTo(top, immediate ? { immediate: true, force: true } : { duration: 1.4 });
+export function scrollToY(top: number, immediate = false, duration = 1.4) {
+  if (lenis) lenis.scrollTo(top, immediate ? { immediate: true, force: true } : { duration });
   else window.scrollTo({ top, behavior: 'auto' });
 }

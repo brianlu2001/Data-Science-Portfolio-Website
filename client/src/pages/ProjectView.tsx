@@ -3,7 +3,7 @@ import { useParams, useLocation } from "wouter";
 import { Helmet } from "react-helmet-async";
 import { ArrowLeft } from "lucide-react";
 import SiteNav from "@/components/SiteNav";
-import GlassPane from "@/glass/GlassPane";
+import ProjectImage from "@/components/ProjectImage";
 import MetalObject from "@/metal/MetalObject";
 import { formFor } from "@/metal/forms";
 import { usePortfolioMotion } from "@/hooks/usePortfolioMotion";
@@ -129,7 +129,7 @@ export default function ProjectView() {
 
         <div className="project-body page-gutter">
           <div className="project-prose"><ReactMarkdown>{project.fullDescription}</ReactMarkdown></div>
-          {project.imageUrl && <GlassPane src={project.imageUrl} alt={project.title} />}
+          {project.imageUrl && <ProjectImage key={project.imageUrl} src={project.imageUrl} alt={project.title} />}
 
           {reportUrl && (
             <section className="report" aria-labelledby="report-title">

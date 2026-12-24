@@ -59,6 +59,8 @@ export function checkOrigin(req: VercelRequest) {
   let allowed: string[];
   if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
     allowed = ['https://www.luki90.com', 'https://luki90.com', ...(process.env.APP_ORIGINS || '').split(',').map(v => v.trim()).filter(Boolean)];
+    // Previews are opened at the branch address as well as at their own.
+    if (process.env.VERCEL_BRANCH_URL) allowed.push(`https://${process.env.VERCEL_BRANCH_URL}`);
     if (process.env.VERCEL_URL) allowed.push(`https://${process.env.VERCEL_URL}`);
     if (process.env.VERCEL_PROJECT_PRODUCTION_URL) allowed.push(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
   } else allowed = ['http://127.0.0.1:5173', 'http://localhost:5173'];
